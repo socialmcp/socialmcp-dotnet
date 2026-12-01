@@ -1,0 +1,43 @@
+name: Release
+
+# Push a tag like v0.1.0 to publish SocialMCP and SocialMCP.Extensions.DependencyInjection to NuGet.
+#
+# NuGet trusted publishing: no long-lived API key. Once, on nuget.org: your profile → Trusted Publishing →
+# add a policy with Repository Owner `socialmcp`, Repository `socialmcp-dotnet`, Workflow File `release.yml`.
+# Then set the repo secret NUGET_USER to the nuget.org profile name (not the email) that owns the packages.
+# NuGet/login exchanges the job's GitHub OIDC token for an API key that is valid for one hour.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            8.0.x
+            11.0.x
+      - name: Check the tag matches the version
+        run: |
+          version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props)
+          test "v$version" = "$GITHUB_REF_NAME" || { echo "Tag $GITHUB_REF_NAME does not match version $version"; exit 1; }
+      - run: dotnet build SocialMCP.sln -c Release
+      - run: dotnet test --solution SocialMCP.sln -c Release --no-build
+      - run: dotnet pack SocialMCP.sln -c Release --no-build -o artifacts
+      - name: NuGet login (OIDC → temporary API key)
+        uses: NuGet/login@v1
+        id: login
+        with:
+          user: ${{ secrets.NUGET_USER }}
+      - name: Push to NuGet
+        run: dotnet nuget push "artifacts/*.nupkg" --api-key "${{ steps.login.outputs.NUGET_API_KEY }}" --source https://api.nuget.org/v3/index.json --skip-duplicate
+      - run: gh release create "$GITHUB_REF_NAME" artifacts/*.nupkg --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

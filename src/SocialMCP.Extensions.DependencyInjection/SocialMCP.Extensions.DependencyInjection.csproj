@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>Microsoft.Extensions.DependencyInjection</RootNamespace>
+    <PackageId>SocialMCP.Extensions.DependencyInjection</PackageId>
+    <Title>SocialMCP dependency injection</Title>
+    <Description>services.AddSocialMCP(): registers the SocialMCP client with IHttpClientFactory and the options pattern.</Description>
+    <PackageTags>social-media;socialmcp;dependency-injection;httpclientfactory</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <IsAotCompatible>true</IsAotCompatible>
+    <IsPackable>true</IsPackable>
+    <EnablePackageValidation>true</EnablePackageValidation>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="../../README.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../SocialMCP/SocialMCP.csproj" />
+    <PackageReference Include="Microsoft.Extensions.Http" Version="8.0.1" />
+  </ItemGroup>
+
+</Project>

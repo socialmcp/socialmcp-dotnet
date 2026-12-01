@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>SocialMCP</RootNamespace>
+    <PackageId>SocialMCP</PackageId>
+    <Title>SocialMCP</Title>
+    <Description>Post and schedule to X, LinkedIn and more from .NET. The official client for the SocialMCP API: typed models, safe retries, auto-paging and streaming video uploads.</Description>
+    <PackageTags>social-media;scheduling;x;twitter;linkedin;bluesky;threads;api-client;socialmcp</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageReleaseNotes>https://github.com/socialmcp/socialmcp-dotnet/blob/main/CHANGELOG.md</PackageReleaseNotes>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <IsAotCompatible>true</IsAotCompatible>
+    <IsPackable>true</IsPackable>
+    <EnablePackageValidation>true</EnablePackageValidation>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="../../README.md" Pack="true" PackagePath="/" />
+    <InternalsVisibleTo Include="SocialMCP.Tests" />
+  </ItemGroup>
+
+</Project>
