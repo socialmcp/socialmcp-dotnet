@@ -62,8 +62,17 @@ public sealed class LiveTests
 
         try
         {
+            // Just before the change (a little early, in case the API's clock is behind ours).
+            var beforeEdit = DateTimeOffset.UtcNow.AddSeconds(-2);
             var edited = await social.Posts.UpdateAsync(created.Id, new PostUpdateParams { Text = "SDK live test, edited" }, cancellationToken: Ct);
             Assert.Equal("SDK live test, edited", edited.Parts[0].Text);
+            Assert.True(edited.UpdatedAt >= beforeEdit, $"updatedAt {edited.UpdatedAt:O} is before the edit");
+
+            var changed = new List<Post>();
+            await foreach (var p in social.Posts.ListAutoPagingAsync(new PostListParams { UpdatedSince = beforeEdit }, cancellationToken: Ct))
+                changed.Add(p);
+            Assert.Contains(changed, p => p.Id == created.Id && p.Parts[0].Text == "SDK live test, edited");
+            Assert.All(changed, p => Assert.True(p.UpdatedAt >= beforeEdit));
 
             var found = new List<string>();
             await foreach (var p in social.Posts.ListAutoPagingAsync(new PostListParams { From = when.AddDays(-1), To = when.AddDays(1) }, cancellationToken: Ct))

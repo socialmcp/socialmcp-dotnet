@@ -100,6 +100,25 @@ public sealed class ClientTests : IAsyncLifetime
         Assert.Equal("yes", _api.Seen[1].Header("X-Extra"));
     }
 
+    [Fact]
+    public async Task Keeps_its_own_authorization_user_agent_and_client_headers_over_default_headers()
+    {
+        _api.On("GET", "/api/v1/settings", 200, new { timezone = "UTC" });
+        var options = new SocialMCPClientOptions { ApiKey = "smcp_mine", BaseUrl = _api.Url };
+        options.DefaultHeaders["Authorization"] = "Bearer someone_else";
+        options.DefaultHeaders["User-Agent"] = "my-app/1.0";
+        options.DefaultHeaders["X-SocialMCP-Client"] = "spoofed/9";
+        options.DefaultHeaders["X-Extra"] = "yes";
+        using var social = new SocialMCPClient(options);
+        await social.Settings.GetAsync(cancellationToken: Ct);
+
+        var seen = _api.Seen[0];
+        Assert.Equal("Bearer smcp_mine", seen.Header("Authorization"));
+        Assert.Equal($"socialmcp-dotnet/{SocialMCPClient.Version}", seen.Header("User-Agent"));
+        Assert.Equal($"dotnet/{SocialMCPClient.Version}", seen.Header("X-SocialMCP-Client"));
+        Assert.Equal("yes", seen.Header("X-Extra"));
+    }
+
     // ---------------------------------------------------------------- resources
 
     [Fact]
@@ -292,7 +311,61 @@ public sealed class ClientTests : IAsyncLifetime
             _api.Seen.Select(s => s.Query).ToArray());
     }
 
+    [Fact]
+    public async Task Auto_paging_stops_on_an_empty_next_cursor()
+    {
+        _api.On("GET", "/api/v1/posts", 200, new { posts = new[] { FakeApi.Post("a") }, nextCursor = "" });
+        var ids = new List<string>();
+        await foreach (var p in _social.Posts.ListAutoPagingAsync(cancellationToken: Ct))
+            ids.Add(p.Id);
+        Assert.Equal(["a"], ids);
+        Assert.Single(_api.Seen);
+    }
+
+    [Fact]
+    public async Task Lists_posts_changed_since_a_time_and_auto_paging_keeps_it_on_every_page()
+    {
+        _api.On("GET", "/api/v1/posts", (s, ctx) => ctx.Request.Query["cursor"].ToString() switch
+        {
+            "" => FakeApi.Send(ctx, 200, new { posts = new[] { FakeApi.Post("a") }, nextCursor = "c2" }),
+            _ => FakeApi.Send(ctx, 200, new { posts = new[] { FakeApi.Post("b") }, nextCursor = (string?)null }),
+        });
+        var since = new DateTimeOffset(2030, 1, 1, 10, 30, 0, TimeSpan.FromHours(1));
+
+        var page = await _social.Posts.ListAsync(new PostListParams { UpdatedSince = since }, cancellationToken: Ct);
+        Assert.Equal(new DateTimeOffset(2030, 1, 1, 8, 15, 0, TimeSpan.Zero), page.Posts[0].UpdatedAt);
+
+        var ids = new List<string>();
+        await foreach (var p in _social.Posts.ListAutoPagingAsync(new PostListParams { UpdatedSince = since, Limit = 1 }, cancellationToken: Ct))
+            ids.Add(p.Id);
+        Assert.Equal(["a", "b"], ids);
+        Assert.Equal(
+        [
+            "updatedSince=2030-01-01T09%3A30%3A00.000Z",
+            "updatedSince=2030-01-01T09%3A30%3A00.000Z&limit=1",
+            "updatedSince=2030-01-01T09%3A30%3A00.000Z&limit=1&cursor=c2",
+        ], _api.Seen.Select(s => s.Query).ToArray());
+    }
+
     // ---------------------------------------------------------------- errors
+
+    [Fact]
+    public async Task Reports_a_success_answer_that_is_not_json_as_a_SocialMCPException_without_retrying()
+    {
+        _api.On("GET", "/api/v1/settings", async (_, ctx) =>
+        {
+            ctx.Response.StatusCode = 200;
+            ctx.Response.ContentType = "text/html";
+            await ctx.Response.WriteAsync("<html>Sign in to the proxy</html>");
+        });
+        _api.On("GET", "/api/v1/posts/pst_1", 200, new { id = "pst_1", scheduledAt = "not a date" });
+
+        var e = await Assert.ThrowsAsync<SocialMCPException>(() => _social.Settings.GetAsync(cancellationToken: Ct));
+        Assert.Contains("GET /settings", e.Message, StringComparison.Ordinal);
+        var badDate = await Assert.ThrowsAsync<SocialMCPException>(() => _social.Posts.GetAsync("pst_1", cancellationToken: Ct));
+        Assert.Contains("GET /posts/pst_1", badDate.Message, StringComparison.Ordinal);
+        Assert.Equal(2, _api.Seen.Count);
+    }
 
     [Fact]
     public async Task Turns_error_bodies_into_typed_exceptions_with_code_message_and_details()
@@ -371,6 +444,21 @@ public sealed class ClientTests : IAsyncLifetime
         Assert.InRange(watch.ElapsedMilliseconds, 950, 5000);
     }
 
+    [Theory]
+    [InlineData("soon")]
+    [InlineData("1.5")]
+    [InlineData("Infinity")]
+    [InlineData("99999999999999999999")]
+    public async Task Falls_back_to_backoff_when_retry_after_is_not_a_number_of_seconds_or_a_date(string retryAfter)
+    {
+        _api.On("GET", "/api/v1/settings", 503, new { error = new { code = "busy", message = "Busy" } }, new() { ["Retry-After"] = retryAfter }, times: 1);
+        _api.On("GET", "/api/v1/settings", 200, new { timezone = "UTC" });
+        var watch = Stopwatch.StartNew();
+        Assert.Equal("UTC", (await _social.Settings.GetAsync(cancellationToken: Ct)).Timezone);
+        Assert.InRange(watch.ElapsedMilliseconds, 350, 5000); // The first backoff waits 375–500 ms.
+        Assert.Equal(2, _api.Seen.Count);
+    }
+
     [Fact]
     public async Task Gives_up_after_max_retries_with_the_last_error()
     {
@@ -424,6 +512,21 @@ public sealed class ClientTests : IAsyncLifetime
         _api.On("GET", "/api/v1/me", (_, ctx) => Task.Delay(Timeout.Infinite, ctx.RequestAborted));
         await Assert.ThrowsAsync<ApiTimeoutException>(() =>
             _social.GetMeAsync(new RequestOptions { Timeout = TimeSpan.FromMilliseconds(100), MaxRetries = 0 }, Ct));
+    }
+
+    [Fact]
+    public async Task Times_out_while_the_body_is_still_coming()
+    {
+        _api.On("GET", "/api/v1/me", async (_, ctx) =>
+        {
+            ctx.Response.StatusCode = 200;
+            ctx.Response.ContentType = "application/json";
+            await ctx.Response.WriteAsync("{\"user\":", ctx.RequestAborted);
+            await ctx.Response.Body.FlushAsync(ctx.RequestAborted);
+            await Task.Delay(Timeout.Infinite, ctx.RequestAborted);
+        });
+        await Assert.ThrowsAsync<ApiTimeoutException>(() =>
+            _social.GetMeAsync(new RequestOptions { Timeout = TimeSpan.FromMilliseconds(300), MaxRetries = 0 }, Ct));
     }
 
     [Fact]
@@ -588,6 +691,72 @@ public sealed class ClientTests : IAsyncLifetime
         using var big = new MemoryStream(new byte[5 * 1024 * 1024 + 1]);
         Assert.Equal("med_big", (await _social.Media.UploadAsync(big, new UploadOptions { FileName = "huge.png" }, Ct)).Id);
         Assert.Equal(5 * 1024 * 1024 + 1, _api.Seen.Single(s => s.Method == "PUT").Body.Length);
+    }
+
+    [Theory]
+    [InlineData("application/octet-stream")]
+    [InlineData("binary/octet-stream")]
+    [InlineData("")]
+    public async Task Goes_by_the_file_extension_when_the_content_type_says_nothing(string contentType)
+    {
+        _api.On("POST", "/api/v1/uploads", (_, ctx) => FakeApi.Send(ctx, 201,
+            new { id = "upl_g", mediaId = "med_g", size = 4, partSize = 10, parts = 1, uploadUrl = $"{_api.Origin}/u/upl_g", expiresAt = "2030-01-01T00:00:00.000Z" }));
+        _api.On("PUT", "/u/upl_g/parts/1", 200, new { });
+        _api.On("POST", "/u/upl_g/complete", 200, new { id = "med_g", mime = "video/mp4", size = 4 });
+        _api.On("POST", "/api/v1/media", 201, new { id = "med_i", mime = "image/png", size = 4 });
+
+        using var video = new MemoryStream([1, 2, 3, 4]);
+        Assert.Equal("med_g", (await _social.Media.UploadAsync(video, new UploadOptions { FileName = "clip.mp4", ContentType = contentType }, Ct)).Id);
+        using var image = new MemoryStream([1, 2, 3, 4]);
+        Assert.Equal("med_i", (await _social.Media.UploadAsync(image, new UploadOptions { FileName = "dot.png", ContentType = contentType }, Ct)).Id);
+        Assert.Contains("Content-Type: image/png", Encoding.Latin1.GetString(_api.Seen[^1].Body));
+
+        // An explicit video type wins over the name.
+        using var named = new MemoryStream([1, 2, 3, 4]);
+        Assert.Equal("med_g", (await _social.Media.UploadAsync(named, new UploadOptions { FileName = "recording.bin", ContentType = "video/mp4" }, Ct)).Id);
+        Assert.Equal(2, _api.Seen.Count(s => s.Path == "/api/v1/uploads"));
+    }
+
+    [Theory]
+    [InlineData(5, 10, 1)] // for another size
+    [InlineData(25, 10, 2)] // too few parts: the end would be cut
+    [InlineData(25, 10, 4)] // too many parts
+    [InlineData(25, 0, 1)] // no part size
+    public async Task Refuses_an_upload_link_that_does_not_fit_the_file(long size, long partSize, int parts)
+    {
+        _api.On("POST", "/api/v1/uploads", (_, ctx) => FakeApi.Send(ctx, 201,
+            new { id = "upl_x", mediaId = "med_x", size, partSize, parts, uploadUrl = $"{_api.Origin}/u/upl_x", expiresAt = "2030-01-01T00:00:00.000Z" }));
+        using var stream = new MemoryStream(new byte[25]);
+        var e = await Assert.ThrowsAsync<SocialMCPException>(() => _social.Media.UploadAsync(stream, new UploadOptions { FileName = "demo.mp4" }, Ct));
+        Assert.Contains("doesn't fit", e.Message, StringComparison.Ordinal);
+        Assert.Equal(["/api/v1/uploads"], _api.Seen.Select(s => s.Path).ToArray());
+    }
+
+    [Fact]
+    public async Task Gives_each_part_and_complete_ten_minutes_unless_the_upload_sets_its_own_timeout()
+    {
+        _api.On("POST", "/api/v1/uploads", (_, ctx) => FakeApi.Send(ctx, 201,
+            new { id = "upl_s", mediaId = "med_s", size = 4, partSize = 10, parts = 1, uploadUrl = $"{_api.Origin}/u/upl_s", expiresAt = "2030-01-01T00:00:00.000Z" }));
+        _api.On("PUT", "/u/upl_s/parts/1", async (_, ctx) =>
+        {
+            await Task.Delay(600, ctx.RequestAborted);
+            await FakeApi.Send(ctx, 200, new { });
+        });
+        _api.On("POST", "/u/upl_s/complete", async (_, ctx) =>
+        {
+            await Task.Delay(600, ctx.RequestAborted);
+            await FakeApi.Send(ctx, 200, new { id = "med_s", mime = "video/mp4", size = 4 });
+        });
+
+        // A client timeout made for quick API calls doesn't cut a slow part or complete short.
+        using var quick = new SocialMCPClient(new SocialMCPClientOptions { ApiKey = "smcp_test", BaseUrl = _api.Url, Timeout = TimeSpan.FromMilliseconds(300), MaxRetries = 0 });
+        using var video = new MemoryStream([1, 2, 3, 4]);
+        Assert.Equal("med_s", (await quick.Media.UploadAsync(video, new UploadOptions { FileName = "clip.mp4" }, Ct)).Id);
+
+        // A timeout set for this upload is kept.
+        video.Position = 0;
+        await Assert.ThrowsAsync<ApiTimeoutException>(() =>
+            _social.Media.UploadAsync(video, new UploadOptions { FileName = "clip.mp4", Timeout = TimeSpan.FromMilliseconds(300), MaxRetries = 0 }, Ct));
     }
 
     private sealed class NonSeekableStream(byte[] data) : MemoryStream(data)

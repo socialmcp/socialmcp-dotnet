@@ -20,6 +20,12 @@ public sealed class MediaService : Service
         [".mov"] = "video/quicktime",
     };
 
+    // Content types that say nothing about the file: go by its extension instead.
+    private static readonly HashSet<string> GenericTypes = new(StringComparer.OrdinalIgnoreCase) { "", "application/octet-stream", "binary/octet-stream" };
+
+    // Sending a part takes as long as the connection needs.
+    private static readonly TimeSpan PartTimeout = TimeSpan.FromMinutes(10);
+
     internal MediaService(SocialMCPClient client) : base(client) { }
 
     /// <summary>Add an image or video from a public https link (Dropbox and Google Drive share links work too).</summary>
@@ -93,7 +99,7 @@ public sealed class MediaService : Service
     private async Task<Media> UploadAsync(Func<long, long, Stream> open, long size, string name, UploadOptions? options, CancellationToken cancellationToken)
     {
         if (size == 0) throw new SocialMCPException($"{name} is empty (0 bytes): there is nothing to upload.");
-        var type = options?.ContentType ?? (Types.TryGetValue(Path.GetExtension(name), out var t) ? t : "");
+        var type = Specific(options?.ContentType) ?? (Types.TryGetValue(Path.GetExtension(name), out var t) ? t : "");
 
         if (!type.StartsWith("video/", StringComparison.OrdinalIgnoreCase) && size <= ImageLimit)
         {
@@ -121,7 +127,15 @@ public sealed class MediaService : Service
         }
 
         var upload = await Client.Uploads.CreateAsync(new UploadCreateParams { Size = size, Alt = options?.Alt }, options, cancellationToken).ConfigureAwait(false);
+        CheckFits(upload, size);
         var link = upload.UploadUrl.TrimEnd('/');
+        // Unless you set a timeout for this upload, each part (and complete, which puts the video together) gets
+        // 10 minutes, or the client's timeout if that's longer.
+        var partOptions = new RequestOptions
+        {
+            Timeout = options?.Timeout ?? (Client.Timeout > PartTimeout ? Client.Timeout : PartTimeout),
+            MaxRetries = options?.MaxRetries,
+        };
         for (var n = 1; n <= upload.Parts; n++)
         {
             var start = (n - 1) * upload.PartSize;
@@ -137,9 +151,20 @@ public sealed class MediaService : Service
                     return content;
                 },
             };
-            await Client.SendAsync(part, options, cancellationToken).ConfigureAwait(false);
+            await Client.SendAsync(part, partOptions, cancellationToken).ConfigureAwait(false);
         }
-        return await Client.SendAsync(new ApiRequest(HttpMethod.Post, "") { Url = $"{link}/complete" }, SocialMCPJsonContext.Default.Media, options, cancellationToken).ConfigureAwait(false);
+        return await Client.SendAsync(new ApiRequest(HttpMethod.Post, "") { Url = $"{link}/complete" }, SocialMCPJsonContext.Default.Media, partOptions, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static string? Specific(string? type) =>
+        type is not null && !GenericTypes.Contains(type.Split(';')[0].Trim()) ? type : null;
+
+    // The upload link must be for this file: its parts have to cover it exactly, or the video would be cut or padded.
+    private static void CheckFits(Upload upload, long size)
+    {
+        if (upload.Size != size || upload.PartSize <= 0 || upload.Parts != (size + upload.PartSize - 1) / upload.PartSize)
+            throw new SocialMCPException(
+                $"The upload link doesn't fit this file ({size} bytes): it is for {upload.Size} bytes in {upload.Parts} parts of {upload.PartSize}. Nothing was sent.");
     }
 
     // .NET refuses a quote inside the quoted name (ArgumentException), so encode quotes and line breaks the way

@@ -118,6 +118,7 @@ public sealed class FakeApi : IAsyncDisposable
         slotAt = (string?)null,
         splitFrom = (string?)null,
         publishedAt = (string?)null,
+        updatedAt = "2030-01-01T08:15:00.000Z",
         createdVia = "api",
         createdByAgent = (string?)null,
         needsApproval = false,

@@ -129,6 +129,13 @@ await foreach (var post in social.Posts.ListAutoPagingAsync(new PostListParams {
 {
     await social.Posts.RetryAsync(post.Id);
 }
+
+// Catch every post that published or failed since you last checked
+await foreach (var post in social.Posts.ListAutoPagingAsync(new PostListParams { UpdatedSince = lastChecked }))
+{
+    Console.WriteLine($"{post.Id}: {post.Status}");
+    lastChecked = post.UpdatedAt; // least recently changed first, so this is where to pick up next time
+}
 ```
 
 ### Edit, cancel, delete

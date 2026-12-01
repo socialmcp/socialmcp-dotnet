@@ -39,6 +39,6 @@ public class UploadOptions : RequestOptions
     /// <summary>Defaults to the file's name (needed for a <see cref="Stream"/> to tell image from video).</summary>
     public string? FileName { get; init; }
 
-    /// <summary>Defaults from the file name (jpg, png, webp, gif, mp4, mov).</summary>
+    /// <summary>Defaults from the file name (jpg, png, webp, gif, mp4, mov), as does a generic type like application/octet-stream. A video/* type means a video.</summary>
     public string? ContentType { get; init; }
 }

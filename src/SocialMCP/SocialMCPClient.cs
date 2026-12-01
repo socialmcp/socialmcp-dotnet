@@ -216,13 +216,16 @@ public sealed class SocialMCPClient : IDisposable
         // Upload links take no key and no client headers: the link is the permission.
         if (req.Url is null)
         {
-            message.Headers.TryAddWithoutValidation("User-Agent", $"socialmcp-dotnet/{Version}");
-            message.Headers.TryAddWithoutValidation("X-SocialMCP-Client", $"dotnet/{Version}");
             foreach (var (name, value) in _defaultHeaders)
             {
                 message.Headers.Remove(name);
                 message.Headers.TryAddWithoutValidation(name, value);
             }
+            // Ours come last and win over default headers of the same name.
+            message.Headers.Remove("User-Agent");
+            message.Headers.TryAddWithoutValidation("User-Agent", $"socialmcp-dotnet/{Version}");
+            message.Headers.Remove("X-SocialMCP-Client");
+            message.Headers.TryAddWithoutValidation("X-SocialMCP-Client", $"dotnet/{Version}");
             message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _apiKey);
         }
         return message;

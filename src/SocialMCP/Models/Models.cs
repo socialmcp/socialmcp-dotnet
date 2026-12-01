@@ -275,7 +275,9 @@ public record Post : ApiObject
     /// <summary>Set when this post was split off another one because its accounts' posting slots differ.</summary>
     public string? SplitFrom { get; init; }
     public DateTimeOffset? PublishedAt { get; init; }
-    /// <summary>mcp, api, cli or dashboard.</summary>
+    /// <summary>The last time anything about the post changed: edited, moved, or a network's result (published, failed…).</summary>
+    public DateTimeOffset UpdatedAt { get; init; }
+    /// <summary>mcp, api, cli, n8n, make or dashboard.</summary>
     public string CreatedVia { get; init; } = "";
     public string? CreatedByAgent { get; init; }
     public bool NeedsApproval { get; init; }
@@ -337,6 +339,11 @@ public sealed class PostListParams
     public DateTimeOffset? From { get; init; }
     /// <summary>End of the calendar range.</summary>
     public DateTimeOffset? To { get; init; }
+    /// <summary>
+    /// Only posts changed at or after this time (see <see cref="Post.UpdatedAt"/>), least recently changed first:
+    /// pass the <see cref="Post.UpdatedAt"/> of the last post you saw to catch everything that published, failed or changed since.
+    /// </summary>
+    public DateTimeOffset? UpdatedSince { get; init; }
     /// <summary>Only posts with these statuses.</summary>
     public IReadOnlyList<PostStatus>? Status { get; init; }
     /// <summary>1–500.</summary>

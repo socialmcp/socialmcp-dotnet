@@ -139,7 +139,10 @@ public sealed class PostService : Service
         return Client.SendAsync(req, SocialMCPJsonContext.Default.CreatedPost, options, cancellationToken);
     }
 
-    /// <summary>One page of posts. Newest first; with <see cref="PostListParams.From"/> (a calendar range), earliest first.</summary>
+    /// <summary>
+    /// One page of posts. Newest first; with <see cref="PostListParams.From"/> (a calendar range), earliest first;
+    /// with <see cref="PostListParams.UpdatedSince"/>, least recently changed first.
+    /// </summary>
     public Task<PostPage> ListAsync(PostListParams? parameters = null, RequestOptions? options = null, CancellationToken cancellationToken = default) =>
         ListAsync(parameters, parameters?.Cursor, options, cancellationToken);
 
@@ -172,6 +175,7 @@ public sealed class PostService : Service
             [
                 new("from", p?.From is { } from ? Iso.Format(from) : null),
                 new("to", p?.To is { } to ? Iso.Format(to) : null),
+                new("updatedSince", p?.UpdatedSince is { } since ? Iso.Format(since) : null),
                 new("status", p?.Status is { Count: > 0 } s ? string.Join(',', s.Select(x => x.Value)) : null),
                 new("limit", p?.Limit?.ToString(CultureInfo.InvariantCulture)),
                 new("cursor", cursor),
