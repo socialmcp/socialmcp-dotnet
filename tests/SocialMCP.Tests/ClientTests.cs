@@ -218,6 +218,27 @@ public sealed class ClientTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Never_shows_an_upload_link_as_text()
+    {
+        _api.On("POST", "/api/v1/uploads", 201, new { id = "upl_9", mediaId = "med_9", size = 10, partSize = 10, parts = 1, uploadUrl = $"{_api.Origin}/api/uploads/upl_9/s3cr3t_link", expiresAt = "2030-01-01T00:00:00.000Z" });
+        var up = await _social.Uploads.CreateAsync(new UploadCreateParams { Size = 10 }, cancellationToken: Ct);
+        Assert.EndsWith("/s3cr3t_link", up.UploadUrl, StringComparison.Ordinal);
+        Assert.DoesNotContain("s3cr3t_link", up.ToString(), StringComparison.Ordinal);
+        Assert.Contains("upl_9", up.ToString(), StringComparison.Ordinal);
+        Assert.Contains("med_9", up.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Reports_an_answer_missing_its_list_as_a_SocialMCPException()
+    {
+        _api.On("GET", "/api/v1/accounts", 200, new { surprise = true });
+        _api.On("GET", "/api/v1/networks", 200, new { networks = (object?)null });
+        var e = await Assert.ThrowsAsync<SocialMCPException>(() => _social.Accounts.ListAsync(cancellationToken: Ct));
+        Assert.Contains("\"accounts\"", e.Message, StringComparison.Ordinal);
+        await Assert.ThrowsAsync<SocialMCPException>(() => _social.Networks.ListAsync(cancellationToken: Ct));
+    }
+
+    [Fact]
     public void Never_shows_the_api_key_as_text()
     {
         var options = new SocialMCPClientOptions { ApiKey = "smcp_secret_key", BaseUrl = _api.Url };

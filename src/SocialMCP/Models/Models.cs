@@ -424,6 +424,10 @@ public sealed record Upload : ApiObject
     public string UploadUrl { get; init; } = "";
     public DateTimeOffset ExpiresAt { get; init; }
 #pragma warning restore CS1591
+
+    /// <summary>The upload without its link: the link is the permission to send the file, so it stays out of logs.</summary>
+    public override string ToString() =>
+        $"Upload {{ Id = {Id}, MediaId = {MediaId}, Size = {Size}, PartSize = {PartSize}, Parts = {Parts}, ExpiresAt = {ExpiresAt:O} }}";
 }
 
 /// <summary>Start an upload.</summary>

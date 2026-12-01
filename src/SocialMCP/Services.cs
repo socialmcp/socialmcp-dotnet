@@ -11,6 +11,10 @@ public abstract class Service
     private protected Service(SocialMCPClient client) => Client = client;
 
     private protected SocialMCPClient Client { get; }
+
+    /// <summary>The list an answer must have (System.Text.Json leaves a missing one null).</summary>
+    private protected static IReadOnlyList<T> Required<T>(IReadOnlyList<T>? list, string field) =>
+        list ?? throw new SocialMCPException($"Could not read the API's answer: it has no \"{field}\" list.");
 }
 
 /// <summary>Networks you can post to.</summary>
@@ -20,7 +24,7 @@ public sealed class NetworkService : Service
 
     /// <summary>Networks you can post to, with their character and image limits.</summary>
     public async Task<IReadOnlyList<NetworkInfo>> ListAsync(RequestOptions? options = null, CancellationToken cancellationToken = default) =>
-        (await Client.SendAsync(new ApiRequest(HttpMethod.Get, "/networks"), SocialMCPJsonContext.Default.NetworksResponse, options, cancellationToken).ConfigureAwait(false)).Networks;
+        Required((await Client.SendAsync(new ApiRequest(HttpMethod.Get, "/networks"), SocialMCPJsonContext.Default.NetworksResponse, options, cancellationToken).ConfigureAwait(false)).Networks, "networks");
 }
 
 /// <summary>Your posting settings.</summary>
@@ -48,7 +52,7 @@ public sealed class AccountService : Service
 
     /// <summary>Your connected social accounts.</summary>
     public async Task<IReadOnlyList<Account>> ListAsync(RequestOptions? options = null, CancellationToken cancellationToken = default) =>
-        (await Client.SendAsync(new ApiRequest(HttpMethod.Get, "/accounts"), SocialMCPJsonContext.Default.AccountsResponse, options, cancellationToken).ConfigureAwait(false)).Accounts;
+        Required((await Client.SendAsync(new ApiRequest(HttpMethod.Get, "/accounts"), SocialMCPJsonContext.Default.AccountsResponse, options, cancellationToken).ConfigureAwait(false)).Accounts, "accounts");
 
     /// <summary>Change an account's settings.</summary>
     public Task<Account> UpdateAsync(string id, AccountUpdateParams update, RequestOptions? options = null, CancellationToken cancellationToken = default)
@@ -83,7 +87,7 @@ public sealed class PostingTimeService : Service
     public async Task<IReadOnlyList<OpenPostingTime>> ListOpenAsync(DateTimeOffset from, DateTimeOffset to, RequestOptions? options = null, CancellationToken cancellationToken = default)
     {
         var req = new ApiRequest(HttpMethod.Get, "/posting-times/open") { Query = [new("from", Iso.Format(from)), new("to", Iso.Format(to))] };
-        return (await Client.SendAsync(req, SocialMCPJsonContext.Default.OpenResponse, options, cancellationToken).ConfigureAwait(false)).Open;
+        return Required((await Client.SendAsync(req, SocialMCPJsonContext.Default.OpenResponse, options, cancellationToken).ConfigureAwait(false)).Open, "open");
     }
 
     /// <summary>The next open slot of each account, as <see cref="PostingSlot.Next"/> would use them. Nothing is saved.</summary>
@@ -94,7 +98,7 @@ public sealed class PostingTimeService : Service
         {
             Query = [new("accounts", string.Join(',', accounts)), new("units", units?.ToString(CultureInfo.InvariantCulture))],
         };
-        return (await Client.SendAsync(req, SocialMCPJsonContext.Default.NextResponse, options, cancellationToken).ConfigureAwait(false)).Next;
+        return Required((await Client.SendAsync(req, SocialMCPJsonContext.Default.NextResponse, options, cancellationToken).ConfigureAwait(false)).Next, "next");
     }
 }
 
