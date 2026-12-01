@@ -646,17 +646,10 @@ public sealed class ClientTests : IAsyncLifetime
     public async Task Sends_an_image_whose_name_has_quotes()
     {
         _api.On("POST", "/api/v1/media", 201, new { id = "med_q", mime = "image/png", size = 4, alt = (string?)null });
-        var dir = Directory.CreateTempSubdirectory("smcp-");
-        try
-        {
-            var file = Path.Combine(dir.FullName, "my \"best\" shot.png");
-            await File.WriteAllBytesAsync(file, [0x89, 0x50, 0x4e, 0x47], Ct);
-            Assert.Equal("med_q", (await _social.Media.UploadAsync(file, cancellationToken: Ct)).Id);
-        }
-        finally
-        {
-            dir.Delete(true);
-        }
+        // A name with quotes (Windows can't store one on disk, so it comes with the stream, as from a web form).
+        using var image = new MemoryStream([0x89, 0x50, 0x4e, 0x47]);
+        var media = await _social.Media.UploadAsync(image, new UploadOptions { FileName = "my \"best\" shot.png" }, Ct);
+        Assert.Equal("med_q", media.Id);
         Assert.Contains("filename=\"my %22best%22 shot.png\"", Encoding.Latin1.GetString(_api.Seen[0].Body));
     }
 
