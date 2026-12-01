@@ -8,6 +8,7 @@
     <Description>services.AddSocialMCP(): registers the SocialMCP client with IHttpClientFactory and the options pattern.</Description>
     <PackageTags>social-media;socialmcp;dependency-injection;httpclientfactory</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageIcon>icon.png</PackageIcon>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <IsAotCompatible>true</IsAotCompatible>
     <IsPackable>true</IsPackable>
@@ -16,6 +17,7 @@
 
   <ItemGroup>
     <None Include="../../README.md" Pack="true" PackagePath="/" />
+    <None Include="../../icon.png" Pack="true" PackagePath="/" />
   </ItemGroup>
 
   <ItemGroup>
