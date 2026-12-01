@@ -92,6 +92,7 @@ public sealed class MediaService : Service
 
     private async Task<Media> UploadAsync(Func<long, long, Stream> open, long size, string name, UploadOptions? options, CancellationToken cancellationToken)
     {
+        if (size == 0) throw new SocialMCPException($"{name} is empty (0 bytes): there is nothing to upload.");
         var type = options?.ContentType ?? (Types.TryGetValue(Path.GetExtension(name), out var t) ? t : "");
 
         if (!type.StartsWith("video/", StringComparison.OrdinalIgnoreCase) && size <= ImageLimit)
@@ -141,7 +142,14 @@ public sealed class MediaService : Service
         return await Client.SendAsync(new ApiRequest(HttpMethod.Post, "") { Url = $"{link}/complete" }, SocialMCPJsonContext.Default.Media, options, cancellationToken).ConfigureAwait(false);
     }
 
-    private static string Quote(string name) => "\"" + name.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal) + "\"";
+    // .NET refuses a quote inside the quoted name (ArgumentException), so encode quotes and line breaks the way
+    // browsers do.
+    private static string Quote(string name) =>
+        "\"" + name
+            .Replace("\"", "%22", StringComparison.Ordinal)
+            .Replace("\r", "%0D", StringComparison.Ordinal)
+            .Replace("\n", "%0A", StringComparison.Ordinal)
+            .Replace("\\", "\\\\", StringComparison.Ordinal) + "\"";
 }
 
 /// <summary>A read-only window of <c>length</c> bytes from the inner stream's current position.</summary>

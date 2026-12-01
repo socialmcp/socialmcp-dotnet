@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Reflection;
@@ -30,6 +31,7 @@ public sealed class SocialMCPClient : IDisposable
 
     private readonly HttpClient _http;
     private readonly bool _ownsHttp;
+    [DebuggerBrowsable(DebuggerBrowsableState.Never)]
     private readonly string _apiKey;
     private readonly KeyValuePair<string, string>[] _defaultHeaders;
 
@@ -43,7 +45,14 @@ public sealed class SocialMCPClient : IDisposable
 
     /// <summary>Creates a client with options.</summary>
     public SocialMCPClient(SocialMCPClientOptions options)
-        : this(new HttpClient { Timeout = System.Threading.Timeout.InfiniteTimeSpan }, options, ownsHttpClient: true) { }
+        : this(NewHttpClient(), options, ownsHttpClient: true) { }
+
+    // A long-lived client: recycle pooled connections now and then so DNS changes are picked up.
+    private static HttpClient NewHttpClient() =>
+        new(new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) }, disposeHandler: true)
+        {
+            Timeout = System.Threading.Timeout.InfiniteTimeSpan,
+        };
 
     /// <summary>
     /// Creates a client on an <see cref="HttpClient"/> you manage, for example one from <c>IHttpClientFactory</c>.

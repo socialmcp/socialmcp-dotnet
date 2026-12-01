@@ -199,6 +199,35 @@ public sealed class ClientTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Sends_an_empty_list_of_accounts_or_networks_as_is_so_it_is_never_read_as_everywhere()
+    {
+        _api.On("POST", "/api/v1/posts", 422, new { error = new { code = "invalid_request", message = "accounts: at least one" } }, times: 2);
+        _api.On("PUT", "/api/v1/posting-times", 422, new { error = new { code = "invalid_request", message = "accounts: at least one" } });
+        await Assert.ThrowsAsync<UnprocessableEntityException>(() => _social.Posts.CreateAsync(new PostCreateParams { Text = "Hi", Accounts = [] }, cancellationToken: Ct));
+        await Assert.ThrowsAsync<UnprocessableEntityException>(() => _social.Posts.CreateAsync(new PostCreateParams { Text = "Hi", Networks = [] }, cancellationToken: Ct));
+        await Assert.ThrowsAsync<UnprocessableEntityException>(() => _social.PostingTimes.SetAsync(new SetPostingTimesParams { Times = [], Accounts = [] }, cancellationToken: Ct));
+        Assert.Equal("[]", _api.Seen[0].Json!["accounts"]!.ToJsonString());
+        Assert.Equal("[]", _api.Seen[1].Json!["networks"]!.ToJsonString());
+        Assert.Equal("""{"times":[],"accounts":[]}""", _api.Seen[2].Json!.ToJsonString());
+
+        // Left unset, they are left out: the API's default (your default networks, every account) applies.
+        _api.On("POST", "/api/v1/posts", 201, FakeApi.Post());
+        await _social.Posts.CreateAsync(new PostCreateParams { Text = "Hi" }, cancellationToken: Ct);
+        Assert.False(_api.Seen[3].Json!.AsObject().ContainsKey("accounts"));
+        Assert.False(_api.Seen[3].Json!.AsObject().ContainsKey("networks"));
+    }
+
+    [Fact]
+    public void Never_shows_the_api_key_as_text()
+    {
+        var options = new SocialMCPClientOptions { ApiKey = "smcp_secret_key", BaseUrl = _api.Url };
+        using var social = new SocialMCPClient(options);
+        Assert.DoesNotContain("smcp_secret_key", options.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("smcp_secret_key", social.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("smcp_secret_key", social.Posts.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Keeps_a_given_idempotency_key_and_sends_overrides_threads_and_posting_time_next()
     {
         _api.On("POST", "/api/v1/posts", 201, FakeApi.Post());
@@ -487,6 +516,45 @@ public sealed class ClientTests : IAsyncLifetime
         foreach (var round in new[] { puts[..2], puts[2..] })
             Assert.Equal(bytes, round[0].Body.Concat(round[1].Body).ToArray());
         Assert.Equal(2, _api.Seen.Count(s => s.Path == "/api/v1/uploads"));
+    }
+
+    [Fact]
+    public async Task Sends_an_image_whose_name_has_quotes()
+    {
+        _api.On("POST", "/api/v1/media", 201, new { id = "med_q", mime = "image/png", size = 4, alt = (string?)null });
+        var dir = Directory.CreateTempSubdirectory("smcp-");
+        try
+        {
+            var file = Path.Combine(dir.FullName, "my \"best\" shot.png");
+            await File.WriteAllBytesAsync(file, [0x89, 0x50, 0x4e, 0x47], Ct);
+            Assert.Equal("med_q", (await _social.Media.UploadAsync(file, cancellationToken: Ct)).Id);
+        }
+        finally
+        {
+            dir.Delete(true);
+        }
+        Assert.Contains("filename=\"my %22best%22 shot.png\"", Encoding.Latin1.GetString(_api.Seen[0].Body));
+    }
+
+    [Fact]
+    public async Task Refuses_an_empty_file_before_sending_anything()
+    {
+        var dir = Directory.CreateTempSubdirectory("smcp-");
+        try
+        {
+            var file = Path.Combine(dir.FullName, "empty.mp4");
+            await File.WriteAllBytesAsync(file, [], Ct);
+            var e = await Assert.ThrowsAsync<SocialMCPException>(() => _social.Media.UploadAsync(file, cancellationToken: Ct));
+            Assert.Contains("empty.mp4 is empty", e.Message, StringComparison.Ordinal);
+            using var nothing = new MemoryStream();
+            var fromStream = await Assert.ThrowsAsync<SocialMCPException>(() => _social.Media.UploadAsync(nothing, new UploadOptions { FileName = "dot.png" }, Ct));
+            Assert.Contains("dot.png is empty", fromStream.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            dir.Delete(true);
+        }
+        Assert.Empty(_api.Seen);
     }
 
     [Fact]

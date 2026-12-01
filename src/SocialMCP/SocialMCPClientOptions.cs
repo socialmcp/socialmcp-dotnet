@@ -4,6 +4,7 @@ namespace SocialMCP;
 public sealed class SocialMCPClientOptions
 {
     /// <summary>Your API key. Defaults to the <c>SOCIALMCP_API_KEY</c> environment variable.</summary>
+    [System.Diagnostics.DebuggerBrowsable(System.Diagnostics.DebuggerBrowsableState.Never)]
     public string? ApiKey { get; set; }
 
     /// <summary>Defaults to <c>SOCIALMCP_BASE_URL</c>, then <c>https://getsocialmcp.com/api/v1</c>.</summary>
