@@ -286,6 +286,105 @@ public sealed class ClientTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Publishes_an_X_Article_the_title_and_cover_go_beside_the_Markdown_text_and_on_the_part_when_editing()
+    {
+        const string markdown = "# Why\n\nIt was **slow**.";
+        _api.On("POST", "/api/v1/posts", 201, new
+        {
+            id = "pst_1",
+            status = "scheduled",
+            kind = "article",
+            parts = new[] { new { text = markdown, article = new { title = "How we cut our build time in half", cover = "med_cover" }, mediaIds = new[] { "med_cover" } } },
+            scheduledAt = "2030-01-01T09:00:00.000Z",
+            updatedAt = "2030-01-01T08:15:00.000Z",
+            targets = new[] { new { id = "tgt_1", accountId = "acc_1", network = "x", status = "pending", parts = new[] { new { text = markdown, article = new { title = "How we cut our build time in half", cover = "med_cover" } } } } },
+        }, times: 1);
+        _api.On("PATCH", "/api/v1/posts/pst_1", 200, new
+        {
+            id = "pst_1",
+            status = "scheduled",
+            kind = "article",
+            parts = new[] { new { text = "Shorter.", article = new { title = "A new title" } } },
+            scheduledAt = "2030-01-01T09:00:00.000Z",
+            updatedAt = "2030-01-01T08:20:00.000Z",
+        });
+
+        var created = await _social.Posts.CreateAsync(new PostCreateParams
+        {
+            Article = new Article("How we cut our build time in half", "med_cover"),
+            Text = markdown,
+            Networks = [Network.X],
+            IdempotencyKey = "k",
+        }, cancellationToken: Ct);
+        Assert.Equal(
+            """{"text":"# Why\n\nIt was **slow**.","article":{"title":"How we cut our build time in half","cover":"med_cover"},"networks":["x"],"idempotencyKey":"k"}""",
+            _api.Seen[0].Json!.ToJsonString());
+        Assert.Equal("article", created.Kind);
+        Assert.Equal("How we cut our build time in half", created.Parts[0].Article!.Title);
+        Assert.Equal("med_cover", created.Parts[0].Article!.Cover);
+        Assert.Equal(["med_cover"], created.Parts[0].MediaIds);
+        Assert.Equal("How we cut our build time in half", created.Targets[0].Parts[0].Article!.Title);
+
+        // Editing: the article goes on the part, and a cover left unset is left out (never sent as null).
+        var edited = await _social.Posts.UpdateAsync("pst_1", new PostUpdateParams
+        {
+            Parts = [new Part("Shorter.") { Article = new Article("A new title") }],
+        }, cancellationToken: Ct);
+        Assert.Equal("""{"parts":[{"text":"Shorter.","article":{"title":"A new title"}}]}""", _api.Seen[1].Json!.ToJsonString());
+        Assert.Equal("A new title", edited.Parts[0].Article!.Title);
+        Assert.Null(edited.Parts[0].Article!.Cover);
+
+        // A network's own version can be an Article too; a post without one sends no article at all.
+        _api.On("POST", "/api/v1/posts", 201, FakeApi.Post());
+        var plain = await _social.Posts.CreateAsync(new PostCreateParams
+        {
+            Text = "We wrote up how we halved our build time.",
+            Overrides = new PostOverrides { X = [new Part(markdown) { Article = new Article { Title = "Build time, halved" } }] },
+            IdempotencyKey = "k2",
+        }, cancellationToken: Ct);
+        Assert.Equal(
+            """{"text":"We wrote up how we halved our build time.","overrides":{"x":[{"text":"# Why\n\nIt was **slow**.","article":{"title":"Build time, halved"}}]},"idempotencyKey":"k2"}""",
+            _api.Seen[2].Json!.ToJsonString());
+        Assert.Equal("post", plain.Kind);
+        Assert.Null(plain.Parts[0].Article);
+    }
+
+    [Fact]
+    public async Task Says_which_networks_have_articles_and_documents_and_which_X_accounts_can_publish_articles()
+    {
+        _api.On("GET", "/api/v1/networks", 200, new
+        {
+            networks = new object[]
+            {
+                new { id = "x", name = "X", characterLimit = 280, threads = true, maxImages = 4, documents = false, articles = true },
+                new { id = "linkedin", name = "LinkedIn", characterLimit = 3000, threads = false, maxImages = 9, documents = true, articles = false },
+                // An older API that doesn't send the new fields yet.
+                new { id = "bluesky", name = "Bluesky", characterLimit = 300, threads = true, maxImages = 4 },
+            },
+        });
+        _api.On("GET", "/api/v1/accounts", 200, new
+        {
+            accounts = new object[]
+            {
+                new { id = "acc_1", network = "x", status = "active", connectedAt = "2030-01-01T00:00:00.000Z", x = new { subscription = "Premium", longPosts = "auto", allowsLongPosts = true, allowsArticles = true } },
+                new { id = "acc_2", network = "x", status = "active", connectedAt = "2030-01-01T00:00:00.000Z", x = new { subscription = (string?)null, longPosts = "auto", allowsLongPosts = false } },
+            },
+        });
+
+        var networks = await _social.Networks.ListAsync(cancellationToken: Ct);
+        Assert.True(networks[0].Articles);
+        Assert.False(networks[0].Documents);
+        Assert.False(networks[1].Articles);
+        Assert.True(networks[1].Documents);
+        Assert.False(networks[2].Articles);
+        Assert.False(networks[2].Documents);
+
+        var accounts = await _social.Accounts.ListAsync(cancellationToken: Ct);
+        Assert.True(accounts[0].X!.AllowsArticles);
+        Assert.False(accounts[1].X!.AllowsArticles);
+    }
+
+    [Fact]
     public async Task Lists_one_page_with_filters_and_auto_paging_follows_next_cursor()
     {
         _api.On("GET", "/api/v1/posts", (s, ctx) =>

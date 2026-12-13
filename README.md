@@ -105,6 +105,23 @@ var fromLink = await social.Media.CreateAsync(new MediaCreateParams { Url = "htt
 
 `Media.UploadAsync` takes a file path or any `Stream` (for a stream, pass `FileName` or `ContentType` so a video is recognised). Videos go up in parts, read from disk as they're sent, so a 1 GB file never sits in memory.
 
+### An X Article
+
+A long-form post with a title, written in Markdown: headings, bold, lists, quotes, code blocks, tables and images. Articles go to X only, on accounts with X Premium.
+
+```csharp
+var cover = await social.Media.UploadAsync("cover.png");
+
+await social.Posts.CreateAsync(new PostCreateParams
+{
+    Article = new Article("How we cut our build time in half", cover.Id), // the cover is optional
+    Text = "## The problem\n\nOur CI took **22 minutes**.\n\n- Cache the dependencies\n- Split the test suite",
+    Networks = [Network.X],
+});
+```
+
+To put an uploaded image in the body, give it a line of its own: `![What it shows]({image.Id} "Caption")`. `Accounts.ListAsync()` says which X accounts can publish Articles (`account.X.AllowsArticles`).
+
 ### A different version for each network
 
 ```csharp

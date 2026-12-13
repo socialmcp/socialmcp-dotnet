@@ -27,6 +27,10 @@ public sealed record NetworkInfo : ApiObject
     public bool Threads { get; init; }
     /// <summary>Images per post (per part in a thread).</summary>
     public int MaxImages { get; init; }
+    /// <summary>Takes a PDF document in a post (LinkedIn shows it as a carousel).</summary>
+    public bool Documents { get; init; }
+    /// <summary>Has Articles: long-form posts with a title, written in Markdown (X, for accounts with an X subscription).</summary>
+    public bool Articles { get; init; }
 }
 
 /// <summary>Your posting settings.</summary>
@@ -121,6 +125,8 @@ public sealed record AccountX : ApiObject
     /// <summary>auto, on or off.</summary>
     public string LongPosts { get; init; } = "";
     public bool? AllowsLongPosts { get; init; }
+    /// <summary>Whether the account can publish X Articles (it has an X subscription).</summary>
+    public bool AllowsArticles { get; init; }
 #pragma warning restore CS1591
 }
 
@@ -176,6 +182,31 @@ public sealed class LoginLinkCreateParams
     public string? Path { get; init; }
 }
 
+/// <summary>
+/// Makes a part an X Article: a long-form post with a title, for X accounts with an X subscription. The part's
+/// text is the body in Markdown: # and ## headings, **bold**, *italic*, ~~strikethrough~~, links, lists,
+/// &gt; quotes, --- dividers, code blocks, tables, $$ LaTeX $$, an uploaded image as ![description](mediaId "caption")
+/// on its own line, and a link to a post on X on its own line to embed it. An Article is a single part. Other
+/// networks have no Articles: leave them out, or give them their own version in overrides.
+/// </summary>
+public sealed record Article : ApiObject
+{
+    /// <summary>Creates an empty article.</summary>
+    public Article() { }
+
+    /// <summary>Creates an article, e.g. <c>new Article("How we cut our build time in half", cover.Id)</c>.</summary>
+    public Article(string title, string? cover = null)
+    {
+        Title = title;
+        Cover = cover;
+    }
+
+    /// <summary>Up to 300 characters.</summary>
+    public string Title { get; init; } = "";
+    /// <summary>The cover image: an id from <see cref="MediaService"/>.</summary>
+    public string? Cover { get; init; }
+}
+
 /// <summary>One post in a thread (or the only one).</summary>
 public sealed record Part : ApiObject
 {
@@ -189,10 +220,15 @@ public sealed record Part : ApiObject
         MediaIds = mediaIds.Length > 0 ? mediaIds : null;
     }
 
-    /// <summary>The text.</summary>
+    /// <summary>The text. For an Article, its body in Markdown.</summary>
     public string Text { get; init; } = "";
-    /// <summary>Ids from <see cref="MediaService"/>: images, or one video.</summary>
+    /// <summary>
+    /// Ids from <see cref="MediaService"/>: images, or one video. For an Article this is worked out for you: its
+    /// cover and the images in its text.
+    /// </summary>
     public IReadOnlyList<string>? MediaIds { get; init; }
+    /// <summary>Publish this part as an X Article with this title.</summary>
+    public Article? Article { get; init; }
 }
 
 /// <summary>TikTok posting options.</summary>
@@ -266,7 +302,7 @@ public record Post : ApiObject
 #pragma warning disable CS1591
     public string Id { get; init; } = "";
     public PostStatus Status { get; init; }
-    /// <summary>post or thread.</summary>
+    /// <summary>post, thread or article. Kinds the API adds later are kept as they come.</summary>
     public string Kind { get; init; } = "";
     public IReadOnlyList<Part> Parts { get; init; } = [];
     public DateTimeOffset ScheduledAt { get; init; }
@@ -298,6 +334,8 @@ public sealed class PostCreateParams
 {
     /// <summary>Shorthand for a single-part post.</summary>
     public string? Text { get; init; }
+    /// <summary>With <see cref="Text"/>: publish it as an X Article with this title (the text is its body in Markdown).</summary>
+    public Article? Article { get; init; }
     /// <summary>One item per post in a thread, on networks that take threads.</summary>
     public IReadOnlyList<Part>? Parts { get; init; }
     /// <summary>Defaults to your default networks (Settings).</summary>
@@ -321,6 +359,7 @@ public sealed class PostCreateParams
 public sealed class PostUpdateParams
 {
 #pragma warning disable CS1591
+    /// <summary>New text. An Article keeps its title and cover; to change those, send <see cref="Parts"/> with an article.</summary>
     public string? Text { get; init; }
     public IReadOnlyList<Part>? Parts { get; init; }
     public DateTimeOffset? ScheduledAt { get; init; }
